@@ -26,6 +26,7 @@ interface RawEntry {
   cyclesTeleop: number;
   endgamePark: boolean;
   timestamp: string;
+  excluded?: boolean;
 }
 
 interface SimResult {
@@ -61,18 +62,18 @@ interface TeamStats {
   usingSimulation: boolean;
 }
 
-// ── Scoring engine (mirrors Python simulation) ───────────────────────────────
+// ── Scoring engine (point values from BIOBUZZ Competition Manual, Table 10-2) ─
+// Shots are NOT worth points; they are only used for accuracy stats.
 function computeScore(e: RawEntry): number {
   let score = 0;
-  if (e.leaveAuto)  score += 3;
-  if (e.parkAuto)   score += 5;
-  score += (e.tipsAuto    || 0) * 20;
-  score += (e.tipsTeleop  || 0) * 20;
-  score += (e.autoShotsSucc   || 0) * 2;
-  score += (e.teleopShotsSucc || 0) * 2;
-  score += (e.pollenFlowers   || 0) * 2;
-  score += (e.nectarFlowers   || 0) * 2;
-  if (e.endgamePark) score += 5;
+  if (e.leaveAuto)  score += 3;                    // LEAVE
+  if (e.parkAuto)   score += 5;                    // AUTO PARK
+  score += (e.tipsAuto    || 0) * 20;              // AUTO HIVE TIP
+  score += (e.tipsTeleop  || 0) * 20;              // TELEOP HIVE TIP
+  score += (e.cellBallsEndgame || 0) * 2;          // POLLEN/NECTAR remaining in CELL
+  score += (e.pollenFlowers    || 0) * 2;          // POLLEN in owned FLOWER
+  score += (e.nectarFlowers    || 0) * 2;          // NECTAR in owned FLOWER
+  if (e.endgamePark) score += 5;                   // TELEOP PARK
   return score;
 }
 
@@ -104,16 +105,19 @@ export default function ScoutingDashboard() {
         simMap[doc.id] = doc.data() as SimResult;
       });
 
-      // Group raw entries by team
+      // Group raw entries by team (skipping suppressed forms)
       const byTeam: Record<string, RawEntry[]> = {};
+      let activeEntries = 0;
       rawSnap.forEach((doc) => {
         const d = doc.data() as RawEntry;
+        if (d.excluded) return; // suppressed entry
         const key = String(d.teamNumber);
         if (!byTeam[key]) byTeam[key] = [];
         byTeam[key].push(d);
+        activeEntries++;
       });
 
-      setEntryCount(rawSnap.size);
+      setEntryCount(activeEntries);
 
       const stats: TeamStats[] = [];
       for (const [team, rows] of Object.entries(byTeam)) {
